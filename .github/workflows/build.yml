@@ -1,0 +1,40 @@
+name: Compilar para Windows
+on: [push, workflow_dispatch]
+jobs:
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: SantaRecorder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.7.3'
+          arch: win64_msvc2019_64
+      - name: Baixar FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip ffmpeg
+          $bin = (Get-ChildItem ffmpeg -Recurse -Filter ffmpeg.exe).DirectoryName
+          Add-Content $env:GITHUB_PATH $bin
+          Add-Content $env:GITHUB_ENV "FFBIN=$bin"
+      - name: Compilar
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+      - name: Empacotar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist
+          Copy-Item build/Release/SantaRecorder.exe dist
+          Copy-Item "$env:FFBIN/ffmpeg.exe","$env:FFBIN/ffprobe.exe" dist
+          windeployqt --release --compiler-runtime dist/SantaRecorder.exe
+          if (-not (& dist/ffmpeg.exe -hide_banner -filters | Select-String gfxcapture)) { throw "FFmpeg sem gfxcapture" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SantaRecorder-windows
+          path: SantaRecorder/dist
+      - name: Testar
+        run: ctest --test-dir build -C Release --output-on-failure
